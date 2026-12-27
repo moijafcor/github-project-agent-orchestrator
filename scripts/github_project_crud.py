@@ -14,7 +14,8 @@ import re
 import sys
 import urllib.error
 import urllib.request
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
+from contextvars import ContextVar
 from typing import Any
 
 try:
@@ -35,6 +36,42 @@ REQUIRED_ENV = (
 )
 
 _cache: dict[str, Any] = {}
+
+# Per-request settings and cache. A server handling several users (scripts/mcp_server.py)
+# calls use_settings() at the start of each request instead of writing os.environ: the values
+# then hold for that request's context only (its asyncio task, and threads started from it with
+# the context copied), so concurrent requests cannot see each other's GitHub token or board.
+# Without it (the CLI, tests) settings come from os.environ and the cache is the module-level
+# _cache, as before.
+_settings: ContextVar[Mapping[str, str] | None] = ContextVar(
+    "github_project_settings", default=None
+)
+_request_cache: ContextVar[dict[str, Any] | None] = ContextVar(
+    "github_project_cache", default=None
+)
+
+
+def use_settings(**values: str | int | None) -> None:
+    """Use these settings (GITHUB_TOKEN, GITHUB_OWNER, ...) and a fresh cache in this context.
+
+    A name given here is never looked up in os.environ, even when its value is empty or None:
+    a missing request token must fail, not fall back to a token in the process environment.
+    """
+
+    _settings.set({name: "" if value is None else str(value) for name, value in values.items()})
+    _request_cache.set({})
+
+
+def _lookup(name: str, default: str | None = None) -> str | None:
+    settings = _settings.get()
+    if settings is not None and name in settings:
+        return settings[name]
+    return os.environ.get(name, default)
+
+
+def _active_cache() -> dict[str, Any]:
+    cache = _request_cache.get()
+    return _cache if cache is None else cache
 _syslog_opened = False
 GITHUB_CONTENT_URL_RE = re.compile(
     r"^https://github\.com/([^/\s]+)/([^/\s]+)/(issues|pull)/([0-9]+)(?:[/?#].*)?$"
@@ -71,14 +108,14 @@ def log_event(level: str, event: str, **fields: Any) -> None:
 
 
 def env(name: str, default: str | None = None) -> str:
-    value = os.environ.get(name, default)
+    value = _lookup(name, default)
     if value is None or value == "":
         raise ProjectCrudError(f"Missing required environment variable: {name}")
     return value
 
 
 def validate_env() -> None:
-    missing = [name for name in REQUIRED_ENV if not os.environ.get(name)]
+    missing = [name for name in REQUIRED_ENV if not _lookup(name)]
     if missing:
         joined = ", ".join(missing)
         raise ProjectCrudError(f"Missing required environment variable(s): {joined}")
@@ -157,8 +194,8 @@ def graphql_request(query: str, variables: dict[str, Any] | None = None) -> dict
 def get_project_id() -> str:
     """Resolve the configured Project v2 ID."""
 
-    if "project_id" in _cache:
-        return _cache["project_id"]
+    if "project_id" in _active_cache():
+        return _active_cache()["project_id"]
 
     owner_type = env("GITHUB_OWNER_TYPE").lower()
     field = "organization" if owner_type == "org" else "user"
@@ -185,9 +222,9 @@ def get_project_id() -> str:
             f"{env('GITHUB_OWNER')}/{env('GITHUB_PROJECT_NUMBER')}"
         )
 
-    _cache["project"] = project
-    _cache["project_id"] = project["id"]
-    return _cache["project_id"]
+    _active_cache()["project"] = project
+    _active_cache()["project_id"] = project["id"]
+    return _active_cache()["project_id"]
 
 
 def _field_from_node(node: dict[str, Any]) -> dict[str, Any]:
@@ -209,8 +246,8 @@ def _field_from_node(node: dict[str, Any]) -> dict[str, Any]:
 def get_project_fields() -> dict[str, dict[str, Any]]:
     """Return project fields keyed by field name."""
 
-    if "fields" in _cache:
-        return _cache["fields"]
+    if "fields" in _active_cache():
+        return _active_cache()["fields"]
 
     fields: dict[str, dict[str, Any]] = {}
     cursor: str | None = None
@@ -267,7 +304,7 @@ def get_project_fields() -> dict[str, dict[str, Any]]:
             break
         cursor = page_info["endCursor"]
 
-    _cache["fields"] = fields
+    _active_cache()["fields"] = fields
     return fields
 
 
@@ -729,8 +766,8 @@ def get_issue_or_pr_node_id(url: str) -> str:
 
     owner, repo, kind, number = match.groups()
     cache_key = f"content:{owner}/{repo}:{kind}:{number}"
-    if cache_key in _cache:
-        return _cache[cache_key]
+    if cache_key in _active_cache():
+        return _active_cache()[cache_key]
 
     field = "issue" if kind == "issues" else "pullRequest"
     query = f"""
@@ -754,8 +791,8 @@ def get_issue_or_pr_node_id(url: str) -> str:
         label = "issue" if kind == "issues" else "pull request"
         raise ProjectCrudError(f"Could not resolve {label}: {url}")
 
-    _cache[cache_key] = content["id"]
-    return _cache[cache_key]
+    _active_cache()[cache_key] = content["id"]
+    return _active_cache()[cache_key]
 
 
 def add_content_item(content_node_id: str) -> dict[str, Any]:

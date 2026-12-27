@@ -26,6 +26,8 @@ load_dotenv(_root_env if _root_env.exists() else _local_env)
 
 import github_project_crud as crud  # noqa: E402
 
+from oauth.context import current_github_token  # noqa: E402
+
 from mcp.server.fastmcp import FastMCP  # noqa: E402
 
 mcp = FastMCP(
@@ -41,15 +43,27 @@ mcp = FastMCP(
     ),
 )
 
-_CONTEXT_KEYS = ("GITHUB_OWNER", "GITHUB_OWNER_TYPE", "GITHUB_PROJECT_NUMBER")
+# True when serving with --oauth: every call must carry its own session's GitHub token.
+_REQUIRE_SESSION_TOKEN = False
 
 
 def _apply_context(owner: str, owner_type: str, project_number: int) -> None:
-    """Set per-call project context and invalidate the module-level cache."""
-    os.environ["GITHUB_OWNER"] = owner
-    os.environ["GITHUB_OWNER_TYPE"] = owner_type
-    os.environ["GITHUB_PROJECT_NUMBER"] = str(project_number)
-    crud._cache.clear()
+    """Set this call's board and GitHub token, and a fresh cache, for this call only.
+
+    Each MCP message is handled in its own task, so crud.use_settings() (context variables) cannot
+    leak into another call or another user's connection, as writing os.environ did.
+    """
+    settings: dict[str, str | int | None] = {
+        "GITHUB_OWNER": owner,
+        "GITHUB_OWNER_TYPE": owner_type,
+        "GITHUB_PROJECT_NUMBER": project_number,
+    }
+    token = current_github_token.get()
+    if token or _REQUIRE_SESSION_TOKEN:
+        # With --oauth a missing token stays missing (the call fails) instead of falling back to a
+        # GITHUB_TOKEN in the process environment.
+        settings["GITHUB_TOKEN"] = token
+    crud.use_settings(**settings)
 
 
 @mcp.tool()
@@ -266,6 +280,7 @@ if __name__ == "__main__":
 
         if _args.oauth:
             init_db()
+            _REQUIRE_SESSION_TOKEN = True
 
         _app = _Starlette(routes=[
             _Route("/.well-known/oauth-protected-resource", _protected_resource_metadata),

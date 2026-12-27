@@ -34,11 +34,12 @@ dev = [
   "ruff>=0.4",
 ]
 mcp = [
-  "mcp[cli]>=1.0",
+  # <2: mcp 2.x removed mcp.server.fastmcp, which scripts/mcp_server.py is built on. 1.30 is the tested version.
+  "mcp[cli]>=1.30,<2",
   "python-dotenv>=1.0",
 ]
 oauth = [
-  "mcp[cli]>=1.0",
+  "mcp[cli]>=1.30,<2",
   "python-dotenv>=1.0",
   "starlette>=0.27",
   "uvicorn>=0.27",

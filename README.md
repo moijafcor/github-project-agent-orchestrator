@@ -399,7 +399,7 @@ Claude Desktop manages the process lifecycle — no separate terminal needed.
 Install the two extra dependencies (not needed for the plain CLI):
 
 ```bash
-pip install "mcp[cli]>=1.0" "python-dotenv>=1.0"
+pip install "mcp[cli]>=1.30,<2" "python-dotenv>=1.0"
 # or via the package extra:
 pip install -e ".[mcp]"
 ```
@@ -526,7 +526,7 @@ claude.ai ──→  mcp.example.com:443 ──→  mcp_server.py --oauth (port 
 ```bash
 pip install -e ".[oauth]"
 # equivalent:
-pip install starlette uvicorn jinja2 python-multipart itsdangerous "mcp[cli]" python-dotenv
+pip install starlette uvicorn jinja2 python-multipart itsdangerous "mcp[cli]>=1.30,<2" python-dotenv
 ```
 
 ### OAuth environment variables

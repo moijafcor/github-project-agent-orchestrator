@@ -4,6 +4,6 @@
 # It uses only the Python 3.11+ standard library.
 #
 # MCP server (scripts/mcp_server.py) optional dependencies:
-#   pip install "mcp[cli]>=1.0" "python-dotenv>=1.0"
+#   pip install "mcp[cli]>=1.30,<2" "python-dotenv>=1.0"   (mcp 2.x dropped FastMCP)
 # Or via the package extra:
 #   pip install -e ".[mcp]"

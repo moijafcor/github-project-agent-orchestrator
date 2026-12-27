@@ -73,7 +73,7 @@ Claude will redirect to `https://oauth.moisesjafet.com/oauth/authorize` automati
 ```bash
 pip install -e ".[oauth]"
 # or individually:
-pip install starlette uvicorn jinja2 python-multipart itsdangerous python-dotenv "mcp[cli]"
+pip install starlette uvicorn jinja2 python-multipart itsdangerous python-dotenv "mcp[cli]>=1.30,<2"
 ```
 
 ---

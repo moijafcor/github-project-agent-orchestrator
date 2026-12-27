@@ -1,6 +1,7 @@
 """
 Validates Bearer tokens on incoming MCP requests.
-Sets GITHUB_TOKEN in env so crud functions pick it up transparently.
+Binds the session's GitHub token to the request context (oauth.context.current_github_token),
+never to os.environ, which every connection in the process shares.
 
 Uses a pure ASGI class rather than BaseHTTPMiddleware — the latter buffers
 the full response body, which breaks SSE streaming connections.
@@ -12,6 +13,7 @@ from starlette.responses import JSONResponse
 from starlette.types import ASGIApp, Receive, Scope, Send
 
 from . import models
+from .context import current_github_token
 
 _MCP_SERVER_URL = os.getenv("MCP_SERVER_URL", "https://mcp.moisesjafet.com")
 _UNPROTECTED = {"/health", "/.well-known/oauth-protected-resource"}
@@ -54,16 +56,11 @@ class OAuthMiddleware:
             await _deny(scope, receive, send, "Session expired. Please reconnect.")
             return
 
-        previous = os.environ.get("GITHUB_TOKEN")
-        os.environ["GITHUB_TOKEN"] = github_token
-
+        bound = current_github_token.set(github_token)
         try:
             await self.app(scope, receive, send)
         finally:
-            if previous is None:
-                os.environ.pop("GITHUB_TOKEN", None)
-            else:
-                os.environ["GITHUB_TOKEN"] = previous
+            current_github_token.reset(bound)
 
 
 async def _deny(scope: Scope, receive: Receive, send: Send, message: str) -> None:
